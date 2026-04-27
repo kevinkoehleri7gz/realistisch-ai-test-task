@@ -1,0 +1,159 @@
+{
+  "name": "Lead Enrichment Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meta-lead-webhook",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "name": "Receive Meta Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "id": "a1b2c3d4-0001-0001-0001-000000000001",
+      "webhookId": "e5f6a7b8-feed-dead-beef-000000000099"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://enrich.internal.realistisch.ai/enrich",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "email",
+              "value": "={{ $json.body.email }}"
+            },
+            {
+              "name": "source",
+              "value": "meta_ads"
+            },
+            {
+              "name": "campaign_id",
+              "value": "={{ $json.body.campaign_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "name": "Enrich Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 300],
+      "id": "a1b2c3d4-0002-0002-0002-000000000002"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Merge webhook fields with enrichment response\nconst enriched = {\n  email: $json.email,\n  name: $json.name,\n  company: $json.company ?? null,\n  linkedin_url: $json.linkedin_url ?? null,\n  score: $json.score ?? 0,\n  lead_age_days: $json.lead_age_days ?? 0,\n  is_priority: $json.is_priority ?? false,\n  source: 'meta_ads',\n  campaign_id: $json.campaign_id ?? null,\n  enriched_at: new Date().toISOString(),\n};\n\nreturn [{ json: enriched }];"
+      },
+      "name": "Build Lead Record",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [680, 300],
+      "id": "a1b2c3d4-0003-0003-0003-000000000003"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "public",
+        "table": "leads",
+        "columns": "email,name,company,linkedin_url,score,lead_age_days,is_priority,source,campaign_id,enriched_at",
+        "additionalFields": {}
+      },
+      "name": "Save to Supabase",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 300],
+      "id": "a1b2c3d4-0004-0004-0004-000000000004",
+      "credentials": {
+        "postgres": {
+          "id": "cred-supabase-prod",
+          "name": "Supabase Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MATTERMOST_WEBHOOK_URL }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "=:tada: **New lead enriched** — `{{ $json.email }}` (score: {{ $json.score }}, priority: {{ $json.is_priority }})\\nCompany: {{ $json.company ?? 'unknown' }}\\nCampaign: {{ $json.campaign_id ?? 'n/a' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Notify Mattermost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 300],
+      "id": "a1b2c3d4-0005-0005-0005-000000000005"
+    }
+  ],
+  "connections": {
+    "Receive Meta Lead": {
+      "main": [
+        [
+          {
+            "node": "Enrich Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Lead": {
+      "main": [
+        [
+          {
+            "node": "Build Lead Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Lead Record": {
+      "main": [
+        [
+          {
+            "node": "Save to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Notify Mattermost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "f9e8d7c6-b5a4-3210-fedc-ba9876543210",
+  "id": "workflow-lead-enrichment-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "rai-n8n-prod-01"
+  }
+}
